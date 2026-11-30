@@ -65,7 +65,7 @@ For local (non-Docker) usage:
 Notes:
 - The app persists data in ./data.
 - The sync schedule is interpreted in UTC.
-- To update amazon-orders in an existing Docker setup, rebuild without the build cache:
+- To update amazon-orders in an existing Docker setup, rebuild without the build cache. This installs the latest compatible 5.2 patch; newer releases changed the authentication API and are not yet supported:
 
   docker compose build --no-cache amazon-orders
   docker compose up -d
@@ -97,9 +97,9 @@ Environment variables commonly used:
 
    pip install -r requirements.txt
 
-   To update an existing environment to the latest amazon-orders release:
+   To update an existing environment to the latest compatible amazon-orders 5.2 patch:
 
-   pip install --upgrade "amazon-orders[browser]"
+   pip install --upgrade "amazon-orders[browser]==5.2.*"
 
 3. Install Node dependency:
 

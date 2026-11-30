@@ -1,6 +1,6 @@
-# Keep amazon-orders unpinned so upgrades install its latest release.
+# Stay on the latest compatible 5.2 patch until the newer auth API is supported.
 # See: https://github.com/alexdlaird/amazon-orders#installation
-amazon-orders[browser]
+amazon-orders[browser]==5.2.*
 
 # APScheduler 3.x for cron-based scheduling
 APScheduler>=3.10,<4.0
