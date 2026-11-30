@@ -65,6 +65,10 @@ For local (non-Docker) usage:
 Notes:
 - The app persists data in ./data.
 - The sync schedule is interpreted in UTC.
+- To update amazon-orders in an existing Docker setup, rebuild without the build cache:
+
+  docker compose build --no-cache amazon-orders
+  docker compose up -d
 
 ## Configuration
 
@@ -92,6 +96,10 @@ Environment variables commonly used:
 2. Install Python dependencies:
 
    pip install -r requirements.txt
+
+   To update an existing environment to the latest amazon-orders release:
+
+   pip install --upgrade "amazon-orders[browser]"
 
 3. Install Node dependency:
 

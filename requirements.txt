@@ -1,6 +1,6 @@
-# Wildcard pin for minor version ensures you always get the latest stable patch.
+# Keep amazon-orders unpinned so upgrades install its latest release.
 # See: https://github.com/alexdlaird/amazon-orders#installation
-amazon-orders[browser]==5.2.*
+amazon-orders[browser]
 
 # APScheduler 3.x for cron-based scheduling
 APScheduler>=3.10,<4.0
