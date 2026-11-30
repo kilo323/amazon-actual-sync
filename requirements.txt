@@ -1,6 +1,6 @@
-# Stay on the latest compatible 5.2 patch until the newer auth API is supported.
+# Keep the app on the supported amazon-orders 6.x API.
 # See: https://github.com/alexdlaird/amazon-orders#installation
-amazon-orders[browser]==5.2.*
+amazon-orders[browser]>=6,<7
 
 # APScheduler 3.x for cron-based scheduling
 APScheduler>=3.10,<4.0

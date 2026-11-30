@@ -1,5 +1,4 @@
 import logging
-import json
 import os
 from datetime import datetime, timedelta
 from typing import List, Optional
@@ -8,23 +7,15 @@ from amazonorders.conf import AmazonOrdersConfig
 from amazonorders.exception import AmazonOrdersError
 from amazonorders.orders import AmazonOrders
 from amazonorders.transactions import AmazonTransactions
-from amazonorders.session import AmazonSession, cookies_file_lock, dict_from_cookiejar
-from amazonorders.contrib.browser.playwright import PlaywrightAcicForm
+from amazonorders.session import AmazonSession
+from amazonauth.contrib.browser.playwright import PlaywrightAcicForm, PlaywrightJSAuthForm
 
-from .browser import FixedPlaywrightJSAuthForm
 from .config import AccountConfig, AppConfig, DATA_DIR
 from .database import Database
 from . import actual_budget as actual_budget_module
 
 logger = logging.getLogger(__name__)
 
-
-def _save_session_cookies(session: AmazonSession) -> None:
-    """Persist authenticated cookies so the next run can reuse them and skip re-login."""
-    cookies = dict_from_cookiejar(session.session.cookies)
-    with cookies_file_lock:
-        with open(session.config.cookie_jar_path, "w", encoding="utf-8") as f:
-            f.write(json.dumps(cookies))
 
 def _time_filters_since(lookback_days: int) -> List[str]:
     """Return time_filter strings covering orders for the past lookback_days."""
@@ -52,7 +43,7 @@ def _build_session(account: AccountConfig, account_id: int) -> AmazonSession:
     auth_forms = AmazonSession.default_auth_forms(ao_config)
     insert_pos = len(auth_forms) - 2  # before the AcicAuthBlocker/JSAuthBlocker pair
     auth_forms.insert(insert_pos, PlaywrightAcicForm(ao_config))
-    auth_forms.insert(insert_pos + 1, FixedPlaywrightJSAuthForm(ao_config))
+    auth_forms.insert(insert_pos + 1, PlaywrightJSAuthForm(ao_config))
     return AmazonSession(
         username=account.username,
         password=account.password,
@@ -77,7 +68,6 @@ def authenticate_account(
         if auth_failures is not None:
             auth_failures.add(account.username)
         return False
-    _save_session_cookies(session)
     db.set_authenticated(account_id)
     if auth_failures is not None:
         auth_failures.discard(account.username)
@@ -123,7 +113,6 @@ def sync_account(
             auth_failures.add(account.username)
         return
 
-    _save_session_cookies(session)
     db.set_authenticated(account_id)
 
     amazon_orders_client = AmazonOrders(session)

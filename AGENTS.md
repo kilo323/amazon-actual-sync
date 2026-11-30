@@ -11,7 +11,7 @@ account management / manual syncs, plus a scheduler-based sync engine.
 
 - Python 3.12+ (core logic), **FastAPI** web app
 - Node.js 22 (LTS, per Dockerfile) — drives the Actual Budget bridge
-- Core dependency: `amazon-orders[browser]==5.2.*` (the Amazon scrape engine)
+- Core dependency: `amazon-orders[browser]>=6,<7` (the Amazon scrape engine)
 - Browser automation via Playwright + Chromium (`--no-sandbox` inside the container)
 
 ## Layout
@@ -21,7 +21,6 @@ account management / manual syncs, plus a scheduler-based sync engine.
   - `actual_budget.py` — Actual Bank sync, transaction matching, item-level split creation. `_assign_shipments_to_charges` / `_reconcile_sync_markers` are the pure, tested pieces.
   - `database.py` — SQLite schema + persistence.
   - `config.py` — shared `AppConfig` / `AccountConfig` / `ActualBudgetConfig` (pydantic-ish dataclasses).
-  - `browser.py` — Playwright JS-challenge login fixes.
 - `webapp/` — FastAPI app (`main.py`) + static UI; `__main__.py` launches uvicorn.
 - `data/` — runtime config, sqlite DB, session cookies, Actual server data. Only `data/config.example.json` is tracked.
 - `actual-budget-api.js` — Node wrapper around `@actual-app/api`. Reads a JSON
