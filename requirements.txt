@@ -1,6 +1,6 @@
 # Keep the app on the supported amazon-orders 6.x API.
 # See: https://github.com/alexdlaird/amazon-orders#installation
-amazon-orders[browser]>=6,<7
+amazon-orders[browser]
 
 # APScheduler 3.x for cron-based scheduling
 APScheduler>=3.10,<4.0
