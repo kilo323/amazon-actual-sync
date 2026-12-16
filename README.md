@@ -1,4 +1,4 @@
-# Amazon Orders Sync
+# Amazon Orders Sync 
 
 Sync Amazon order and transaction data into a local SQLite database, then optionally match and split those transactions into Actual Budget.
 
