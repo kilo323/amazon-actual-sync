@@ -427,6 +427,7 @@
       </div>
       <button class="btn btn-primary" onclick="loadOrdersSummary()">Apply</button>
       <button class="btn btn-secondary" onclick="resetOrdersDateRange()">Last 30 Days</button>
+      <button class="btn btn-secondary" onclick="clearOrdersFilters()">Clear Filters</button>
       <button class="btn btn-secondary" onclick="exportOrdersCsv()">Export CSV</button>
     </div>
 
@@ -653,6 +654,17 @@
 
 <script>
 // ─── State ────────────────────────────────────────────────────────────────────
+const DEFAULT_ORDERS_FILTERS = {
+  order_placed_date: '',
+  account_label: '',
+  order_number: '',
+  invoice_text: '',
+  item_count: '',
+  order_total: '',
+  discount_total: '',
+  paid_amount: '',
+  badge_filter: '',
+};
 const S = {
   accounts: [],     // from GET /api/accounts
   status: null,     // from GET /api/status
@@ -661,17 +673,7 @@ const S = {
   ordersSummary: null,
   ordersDateRange: null,
   ordersSort: { key: 'order_placed_date', dir: 'desc' },
-  ordersFilters: {
-    order_placed_date: '',
-    account_label: '',
-    order_number: '',
-    invoice_text: '',
-    item_count: '',
-    order_total: '',
-    discount_total: '',
-    paid_amount: '',
-    badge_filter: '',
-  },
+  ordersFilters: { ...DEFAULT_ORDERS_FILTERS },
   editingIdx: null, // null = adding, number = editing
   pollTimer: null,
 };
@@ -721,6 +723,16 @@ function initOrdersDateRange() {
 
 function resetOrdersDateRange() {
   S.ordersDateRange = null;
+  persistOrdersUiState();
+  initOrdersDateRange();
+  loadOrdersSummary();
+}
+
+function clearOrdersFilters() {
+  S.ordersFilters = { ...DEFAULT_ORDERS_FILTERS };
+  S.ordersDateRange = null;
+  applyOrdersFiltersToInputs();
+  renderBadgeQuickFilters();
   persistOrdersUiState();
   initOrdersDateRange();
   loadOrdersSummary();
@@ -1223,33 +1235,13 @@ function hydrateOrdersUiState() {
         dir: saved.sort.dir === 'asc' ? 'asc' : 'desc',
       };
     }
-    if (saved && saved.filters && typeof saved.filters === 'object') {
-      S.ordersFilters = {
-        ...S.ordersFilters,
-        ...saved.filters,
-      };
-    }
-    if (saved && saved.dateRange && saved.dateRange.startDate && saved.dateRange.endDate) {
-      S.ordersDateRange = {
-        startDate: saved.dateRange.startDate,
-        endDate: saved.dateRange.endDate,
-      };
-    }
   } catch (_) {
     localStorage.removeItem(ORDERS_UI_STATE_KEY);
   }
 }
 
 function persistOrdersUiState() {
-  const state = {
-    sort: S.ordersSort,
-    filters: S.ordersFilters,
-    dateRange: S.ordersDateRange || {
-      startDate: document.getElementById('orders-start-date').value || '',
-      endDate: document.getElementById('orders-end-date').value || '',
-    },
-  };
-  localStorage.setItem(ORDERS_UI_STATE_KEY, JSON.stringify(state));
+  localStorage.setItem(ORDERS_UI_STATE_KEY, JSON.stringify({ sort: S.ordersSort }));
 }
 
 function applyOrdersFiltersToInputs() {
