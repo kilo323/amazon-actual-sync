@@ -22,6 +22,7 @@ This project includes:
   - Account add/update/delete.
   - Authenticate account sessions.
   - Trigger manual syncs.
+  - SimpleFIN transactions browser (filter by account, date, and free text).
 
 ## Project Layout
 
@@ -89,6 +90,7 @@ Environment variables commonly used:
 - ACTUAL_WEBAPP_PORT (compose host mapping to Actual server 5006)
 - ACTUAL_SERVER_URL
 - ACTUAL_SERVER_PASSWORD
+- SIMPLE_FIN_TOKEN (enables the SimpleFIN transactions tab in the web UI)
 
 ## Running Without Docker
 
@@ -114,6 +116,20 @@ The web app defaults to port 8080.
 Scheduler-only mode is also available:
 
 python -m app.main
+
+## SimpleFIN Transactions
+
+The web UI has a SimpleFIN tab that shows bank transactions pulled directly from
+the SimpleFIN API, which is useful for reconciling SimpleFIN data against Actual
+Budget and bank records.
+
+- Requires a SimpleFIN token (base64 claim URL from https://bridge.simplefin.org)
+  in the `SIMPLE_FIN_TOKEN` environment variable (see `.env.example`).
+- Filter by date range (fetched server-side), account, and free text (searches
+  payee/description, transaction id, account, institution, and amounts).
+- SimpleFIN claim tokens appear to be single-use, so the claimed access URL is
+  cached in `data/.simplefin-access.json`; the app only re-claims when that
+  access URL is rejected.
 
 ## Actual Budget Integration
 

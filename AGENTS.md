@@ -21,6 +21,7 @@ account management / manual syncs, plus a scheduler-based sync engine.
   - `actual_budget.py` — Actual Bank sync, transaction matching, item-level split creation. `_assign_shipments_to_charges` / `_reconcile_sync_markers` are the pure, tested pieces.
   - `database.py` — SQLite schema + persistence.
   - `config.py` — shared `AppConfig` / `AccountConfig` / `ActualBudgetConfig` (pydantic-ish dataclasses).
+  - `simplefin.py` — read-only SimpleFIN client for the web UI's SimpleFIN tab (token claim, fetch, parse/filter).
 - `webapp/` — FastAPI app (`main.py`) + static UI; `__main__.py` launches uvicorn.
 - `data/` — runtime config, sqlite DB, session cookies, Actual server data. Only `data/config.example.json` is tracked.
 - `actual-budget-api.js` — Node wrapper around `@actual-app/api`. Reads a JSON
@@ -65,7 +66,8 @@ template: `data/config.example.json` (tracked). Key settings:
 - `lookback_days`, `log_level`, `accounts[]`, optional `actual_budget{}`
 - Env vars: `DATA_DIR`, `LOG_LEVEL`, `WEBAPP_PORT`, `SYNC_WEBAPP_PORT`,
   `ACTUAL_WEBAPP_PORT`, `ACTUAL_SERVER_URL`, `ACTUAL_SERVER_PASSWORD`,
-  `AMAZON_ACCOUNTS` (headless bootstrap, no web UI).
+  `SIMPLE_FIN_TOKEN` (SimpleFIN transactions tab), `AMAZON_ACCOUNTS`
+  (headless bootstrap, no web UI).
 
 ## Sync execution order
 

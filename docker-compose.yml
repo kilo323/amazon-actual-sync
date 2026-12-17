@@ -20,6 +20,7 @@ services:
       AMAZON_ACCOUNTS: "${AMAZON_ACCOUNTS:-}"
       ACTUAL_SERVER_URL: "http://actual_server:5006/"
       ACTUAL_SERVER_PASSWORD: "${ACTUAL_SERVER_PASSWORD:-changeme}"
+      SIMPLE_FIN_TOKEN: "${SIMPLE_FIN_TOKEN:-}"
     volumes:
       - ./data:/data
 

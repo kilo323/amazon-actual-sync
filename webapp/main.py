@@ -17,6 +17,7 @@ from app.config import AppConfig, AccountConfig, ActualBudgetConfig, DATA_DIR
 from app.database import Database
 from app.sync import sync_all, sync_account, sync_all_filter, sync_actual_budget_only, authenticate_account
 from app import actual_budget as actual_budget_module
+from app import simplefin as simplefin_module
 
 logger = logging.getLogger(__name__)
 
@@ -540,6 +541,50 @@ async def get_orders_summary(start_date: Optional[str] = None, end_date: Optiona
         "total_item_units": total_item_units,
         "total_amount": round(total_amount, 2),
         "orders": orders,
+    }
+
+
+# ---------------------------------------------------------------------------
+# SimpleFIN transactions
+# ---------------------------------------------------------------------------
+
+@app.get("/api/simplefin/transactions")
+async def get_simplefin_transactions(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    account: Optional[str] = None,
+    q: Optional[str] = None,
+    refresh: bool = False,
+):
+    """Fetch SimpleFIN transactions for a date range, optionally filtered."""
+    if not simplefin_module.load_token():
+        raise HTTPException(503, f"{simplefin_module.TOKEN_ENV_VAR} is not configured")
+
+    end_dt = _parse_date(end_date, "end_date") if end_date else datetime.utcnow().date()
+    start_dt = _parse_date(start_date, "start_date") if start_date else (end_dt - timedelta(days=29))
+    if start_dt > end_dt:
+        raise HTTPException(400, "start_date cannot be after end_date")
+
+    try:
+        parsed, fetched_at = await asyncio.to_thread(
+            simplefin_module.fetch_account_set, start_dt, end_dt, refresh
+        )
+    except simplefin_module.SimpleFINError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+    transactions = simplefin_module.filter_transactions(
+        parsed, account_id=(account or None), query=(q or None)
+    )
+    return {
+        "start_date": start_dt.isoformat(),
+        "end_date": end_dt.isoformat(),
+        "fetched_at": fetched_at,
+        "errors": parsed["errors"],
+        "accounts": [
+            {key: acct[key] for key in ("id", "name", "institution", "currency", "balance", "balance_date")}
+            for acct in parsed["accounts"]
+        ],
+        "transactions": transactions,
     }
 
 

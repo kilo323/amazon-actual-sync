@@ -181,6 +181,15 @@
       cursor: pointer; width: 100%; text-align: left; font-size: .82rem; padding: 0;
     }
     .sort-indicator { color: var(--muted); margin-left: .2rem; font-size: .72rem; }
+
+    /* ── SimpleFIN tab ──────────────────────────────────────── */
+    .sf-table { min-width: 760px; }
+    .sf-table td.amount-col,
+    .sf-table th.amount-col .sort-btn { text-align: right; }
+    .sf-warnings { display: flex; flex-direction: column; gap: .4rem;
+                   margin-bottom: .8rem; }
+    .sf-warnings:empty { display: none; }
+    .sf-warnings .badge { align-self: flex-start; white-space: normal; }
     .order-items {
       margin: 0; padding-left: 1rem; max-width: 360px;
     }
@@ -387,6 +396,7 @@
   <nav class="tab-nav">
     <button class="tab-btn active" data-tab="accounts" onclick="switchTab('accounts')">Accounts</button>
     <button class="tab-btn" data-tab="orders" onclick="switchTab('orders')">Orders Summary</button>
+    <button class="tab-btn" data-tab="simplefin" onclick="switchTab('simplefin')">SimpleFIN</button>
     <button class="tab-btn" data-tab="errors" onclick="switchTab('errors')">Sync Errors</button>
     <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">Settings</button>
   </nav>
@@ -459,6 +469,57 @@
         </thead>
         <tbody id="orders-tbody">
           <tr><td colspan="8" class="empty-state">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ── SimpleFIN tab ─────────────────────────────────────────────────── -->
+  <section id="tab-simplefin" class="tab-pane">
+    <div class="section-head">
+      <h2>SimpleFIN Transactions</h2>
+      <button class="btn btn-secondary btn-sm" onclick="loadSimpleFin(true)">&#8635; Refresh</button>
+    </div>
+
+    <div class="orders-controls">
+      <div class="field">
+        <label>Start Date</label>
+        <input id="sf-start-date" type="date" />
+      </div>
+      <div class="field">
+        <label>End Date</label>
+        <input id="sf-end-date" type="date" />
+      </div>
+      <div class="field">
+        <label>Account</label>
+        <select id="sf-account" onchange="loadSimpleFin(false)">
+          <option value="">All Accounts</option>
+        </select>
+      </div>
+      <div class="field" style="min-width:240px">
+        <label>Search</label>
+        <input id="sf-search" type="text" placeholder="Payee, memo, amount, id…" oninput="onSimpleFinSearchInput()" />
+      </div>
+      <button class="btn btn-primary" onclick="loadSimpleFin(false)">Apply</button>
+      <button class="btn btn-secondary" onclick="resetSimpleFin()">Last 30 Days</button>
+      <button class="btn btn-secondary" onclick="clearSimpleFinFilters()">Clear Filters</button>
+    </div>
+
+    <div id="sf-stats" class="orders-stats"></div>
+    <div id="sf-warnings" class="sf-warnings"></div>
+
+    <div class="orders-table-wrap">
+      <table class="orders-table sf-table">
+        <thead>
+          <tr>
+            <th style="width:130px"><button class="sort-btn" onclick="setSFSort('posted')">Date<span id="sf-sort-posted" class="sort-indicator"></span></button></th>
+            <th><button class="sort-btn" onclick="setSFSort('account_name')">Account<span id="sf-sort-account_name" class="sort-indicator"></span></button></th>
+            <th><button class="sort-btn" onclick="setSFSort('description')">Description<span id="sf-sort-description" class="sort-indicator"></span></button></th>
+            <th class="amount-col" style="width:130px"><button class="sort-btn" onclick="setSFSort('amount')">Amount<span id="sf-sort-amount" class="sort-indicator"></span></button></th>
+          </tr>
+        </thead>
+        <tbody id="sf-tbody">
+          <tr><td colspan="4" class="empty-state">Loading…</td></tr>
         </tbody>
       </table>
     </div>
@@ -674,6 +735,16 @@ const S = {
   ordersDateRange: null,
   ordersSort: { key: 'order_placed_date', dir: 'desc' },
   ordersFilters: { ...DEFAULT_ORDERS_FILTERS },
+  sf: {
+    loaded: false,
+    rows: [],
+    accounts: [],
+    errors: [],
+    fetchedAt: null,
+    range: null,
+    requestSeq: 0,
+    sort: { key: 'posted', dir: 'desc' },
+  },
   editingIdx: null, // null = adding, number = editing
   pollTimer: null,
 };
@@ -694,6 +765,7 @@ async function init() {
   hydrateOrdersUiState();
   initOrdersDateRange();
   applyOrdersFiltersToInputs();
+  initSimpleFinDateRange();
   await Promise.all([loadAccounts(), loadSettings(), refreshStatus()]);
   await loadOrdersSummary();
   startPolling();
@@ -704,6 +776,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   if (name === 'orders') renderOrdersTable();
+  if (name === 'simplefin' && !S.sf.loaded) loadSimpleFin(false);
   if (name === 'errors') loadSyncErrors();
 }
 
@@ -1761,9 +1834,13 @@ function csvEscape(value) {
   return s;
 }
 
-function formatCurrency(value) {
+function formatCurrency(value, currency = 'USD') {
   const n = Number(value || 0);
-  return n.toLocaleString(undefined, { style: 'currency', currency: 'USD' });
+  try {
+    return n.toLocaleString(undefined, { style: 'currency', currency });
+  } catch {
+    return `${n.toFixed(2)} ${currency}`;
+  }
 }
 
 function roundMoney(value) {
@@ -1793,6 +1870,201 @@ function formatOrderJson(raw) {
   } catch {
     return String(raw);
   }
+}
+
+// ─── SimpleFIN ───────────────────────────────────────────────────────────────
+let sfSearchTimer = null;
+
+function initSimpleFinDateRange() {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - 29);
+  document.getElementById('sf-end-date').value = toIsoDate(end);
+  document.getElementById('sf-start-date').value = toIsoDate(start);
+}
+
+function resetSimpleFin() {
+  initSimpleFinDateRange();
+  document.getElementById('sf-search').value = '';
+  document.getElementById('sf-account').value = '';
+  loadSimpleFin(false);
+}
+
+function clearSimpleFinFilters() {
+  document.getElementById('sf-search').value = '';
+  document.getElementById('sf-account').value = '';
+  loadSimpleFin(false);
+}
+
+function onSimpleFinSearchInput() {
+  clearTimeout(sfSearchTimer);
+  sfSearchTimer = setTimeout(() => loadSimpleFin(false), 300);
+}
+
+async function loadSimpleFin(refresh) {
+  const tbody = document.getElementById('sf-tbody');
+  const startDate = document.getElementById('sf-start-date').value;
+  const endDate = document.getElementById('sf-end-date').value;
+  if (!startDate || !endDate) {
+    toast('Please select both start and end dates.', 'error');
+    return;
+  }
+  if (startDate > endDate) {
+    toast('Start date cannot be after end date.', 'error');
+    return;
+  }
+
+  const seq = (S.sf.requestSeq || 0) + 1;
+  S.sf.requestSeq = seq;
+  tbody.innerHTML = '<tr><td colspan="4" class="empty-state">Loading…</td></tr>';
+
+  const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
+  const account = document.getElementById('sf-account').value;
+  if (account) params.set('account', account);
+  const query = document.getElementById('sf-search').value.trim();
+  if (query) params.set('q', query);
+  if (refresh) params.set('refresh', '1');
+
+  try {
+    const data = await api('GET', '/api/simplefin/transactions?' + params.toString());
+    if (seq !== S.sf.requestSeq) return; // a newer request superseded this one
+    S.sf.loaded = true;
+    S.sf.rows = data.transactions || [];
+    S.sf.errors = data.errors || [];
+    S.sf.fetchedAt = data.fetched_at || null;
+    S.sf.range = (data.start_date && data.end_date)
+      ? { start: data.start_date, end: data.end_date }
+      : null;
+    populateSimpleFinAccounts(data.accounts || [], account);
+    renderSimpleFin();
+  } catch (e) {
+    if (seq !== S.sf.requestSeq) return;
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state" style="color:var(--error)">Failed to load SimpleFIN transactions: ${esc(e.message)}</td></tr>`;
+    document.getElementById('sf-stats').innerHTML = '';
+    document.getElementById('sf-warnings').innerHTML = '';
+  }
+}
+
+function populateSimpleFinAccounts(accounts, selectedId) {
+  const sel = document.getElementById('sf-account');
+  sel.innerHTML = '<option value="">All Accounts</option>';
+  accounts.forEach(a => {
+    const opt = document.createElement('option');
+    opt.value = a.id;
+    const label = [a.name, a.institution].filter(Boolean).join(' · ');
+    const balance = (a.balance !== null && a.balance !== undefined)
+      ? ` — ${formatCurrency(a.balance, a.currency || 'USD')}`
+      : '';
+    opt.textContent = label + balance;
+    if (a.id === selectedId) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  if (selectedId && !Array.from(sel.options).some(o => o.value === selectedId)) {
+    const opt = document.createElement('option');
+    opt.value = selectedId;
+    opt.textContent = selectedId;
+    opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+function setSFSort(key) {
+  if (S.sf.sort.key === key) {
+    S.sf.sort.dir = S.sf.sort.dir === 'asc' ? 'desc' : 'asc';
+  } else {
+    S.sf.sort.key = key;
+    S.sf.sort.dir = key === 'posted' ? 'desc' : 'asc';
+  }
+  renderSimpleFin();
+}
+
+function updateSFSortIndicators() {
+  ['posted', 'account_name', 'description', 'amount'].forEach(key => {
+    const el = document.getElementById('sf-sort-' + key);
+    if (!el) return;
+    el.textContent = (S.sf.sort.key === key)
+      ? (S.sf.sort.dir === 'asc' ? '▲' : '▼')
+      : '';
+  });
+}
+
+function getSortedSimpleFinRows() {
+  const { key, dir } = S.sf.sort;
+  const sign = dir === 'asc' ? 1 : -1;
+  return S.sf.rows.slice().sort((a, b) => {
+    if (key === 'posted') {
+      // Pending/unknown dates stay pinned to the top.
+      if (!a.posted && b.posted) return -1;
+      if (a.posted && !b.posted) return 1;
+      return String(a.posted || '').localeCompare(String(b.posted || '')) * sign;
+    }
+    if (key === 'amount') {
+      return ((Number(a.amount) || 0) - (Number(b.amount) || 0)) * sign;
+    }
+    return String(a[key] || '').localeCompare(String(b[key] || ''), undefined, { sensitivity: 'base' }) * sign;
+  });
+}
+
+function renderSimpleFin() {
+  const rows = getSortedSimpleFinRows();
+  const tbody = document.getElementById('sf-tbody');
+  updateSFSortIndicators();
+
+  document.getElementById('sf-warnings').innerHTML = (S.sf.errors || [])
+    .map(e => `<span class="badge badge-warn">${esc((e.code ? e.code + ': ' : '') + (e.msg || ''))}</span>`)
+    .join('');
+
+  const currencyById = {};
+  S.sf.accounts.forEach(a => { currencyById[a.id] = a.currency || 'USD'; });
+  const currencies = Array.from(new Set(rows.map(r => currencyById[r.account_id] || 'USD')));
+  const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const pendingCount = rows.filter(r => r.pending || !r.posted).length;
+
+  const stats = [];
+  if (S.sf.range) {
+    stats.push(`<span class="badge badge-info">Date range: ${esc(S.sf.range.start)} to ${esc(S.sf.range.end)}</span>`);
+  }
+  stats.push(`<span class="badge badge-success">Transactions: ${rows.length}</span>`);
+  const totalLabel = currencies.length === 1
+    ? formatCurrency(total, currencies[0])
+    : `${total.toFixed(2)} (mixed currencies)`;
+  stats.push(`<span class="badge badge-success">Net total: ${esc(totalLabel)}</span>`);
+  if (pendingCount) {
+    stats.push(`<span class="badge badge-warn">Pending: ${pendingCount}</span>`);
+  }
+  if (S.sf.fetchedAt) {
+    const fetched = new Date(S.sf.fetchedAt);
+    stats.push(`<span class="badge badge-info">Fetched: ${esc(isNaN(fetched) ? S.sf.fetchedAt : fetched.toLocaleString())}</span>`);
+  }
+  document.getElementById('sf-stats').innerHTML = stats.join('');
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No transactions matched the current date range and filters.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(t => {
+    const dateCell = t.posted
+      ? esc(t.posted)
+      : '<span class="badge badge-warn">pending</span>';
+    const amount = Number(t.amount) || 0;
+    const amountColor = amount < 0 ? 'var(--error)' : (amount > 0 ? 'var(--success)' : 'var(--text)');
+    const extraEntries = t.extra ? Object.entries(t.extra) : [];
+    const extraHtml = extraEntries.length
+      ? `<div style="font-size:.75rem;color:var(--muted);margin-top:.15rem">${esc(extraEntries.map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · '))}</div>`
+      : '';
+    const institutionHtml = t.institution
+      ? `<div style="font-size:.75rem;color:var(--muted)">${esc(t.institution)}</div>`
+      : '';
+    return `
+      <tr>
+        <td>${dateCell}</td>
+        <td>${esc(t.account_name || '')}${institutionHtml}</td>
+        <td>${esc(t.description || '—')}${extraHtml}</td>
+        <td class="amount-col" style="color:${amountColor}">${formatCurrency(amount, currencyById[t.account_id] || 'USD')}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 // ─── Sync Errors ────────────────────────────────────────────────────────────
