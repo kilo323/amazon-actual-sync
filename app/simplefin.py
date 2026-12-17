@@ -243,6 +243,9 @@ def build_account_query(start_date: date, end_date: date) -> Dict[str, str]:
         "start-date": str(_date_to_epoch(start_date)),
         "end-date": str(_date_to_epoch(end_date + timedelta(days=1))),
         "pending": "1",
+        # v2 exposes per-login connection ids (conn_id); some servers report
+        # only v1 on /info but still honor an explicit version=2 request.
+        "version": "2",
     }
 
 
@@ -256,8 +259,21 @@ _cache: Dict[Tuple[date, date], Tuple[float, Dict[str, Any], str]] = {}
 
 def _get_accounts(access_url: str, start_date: date, end_date: date) -> Dict[str, Any]:
     base, auth = split_access_url(access_url)
-    query = urllib.parse.urlencode(build_account_query(start_date, end_date))
-    body = _http_request(f"{base}/accounts?{query}", auth=auth)
+    query = build_account_query(start_date, end_date)
+    try:
+        return _request_accounts(base, auth, query)
+    except SimpleFINError as exc:
+        if exc.status not in (400, 404, 422, 501):
+            raise
+        logger.info("SimpleFIN server rejected version=2 - falling back to v1")
+        query.pop("version", None)
+        return _request_accounts(base, auth, query)
+
+
+def _request_accounts(
+    base: str, auth: Optional[str], query: Dict[str, str]
+) -> Dict[str, Any]:
+    body = _http_request(f"{base}/accounts?{urllib.parse.urlencode(query)}", auth=auth)
     try:
         payload = json.loads(body)
     except json.JSONDecodeError as exc:
@@ -322,7 +338,10 @@ def _transaction_sort_key(txn: Dict[str, Any]) -> Tuple[int, str, str]:
 
 
 def _normalize_transaction(
-    txn: Dict[str, Any], account: Dict[str, Any], institution: str
+    txn: Dict[str, Any],
+    account: Dict[str, Any],
+    institution: str,
+    connection_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     extra = txn.get("extra")
     return {
@@ -330,6 +349,7 @@ def _normalize_transaction(
         "account_id": str(account.get("id") or ""),
         "account_name": str(account.get("name") or ""),
         "institution": institution,
+        "connection_id": connection_id,
         "posted": _epoch_to_date(txn.get("posted")),
         "posted_at": _epoch_to_iso(txn.get("posted")),
         "transacted_at": _epoch_to_iso(txn.get("transacted_at")),
@@ -372,8 +392,13 @@ def parse_account_set(payload: Dict[str, Any]) -> Dict[str, Any]:
             or org.get("domain")
             or ""
         )
+        connection_name = str(
+            connection.get("name") or org.get("name") or org.get("domain") or ""
+        )
+        raw_connection_id = connection.get("conn_id") or org.get("id") or org.get("domain")
+        connection_id = str(raw_connection_id) if raw_connection_id else None
         transactions = [
-            _normalize_transaction(txn, account, institution)
+            _normalize_transaction(txn, account, institution, connection_id)
             for txn in account.get("transactions") or []
             if isinstance(txn, dict)
         ]
@@ -383,6 +408,8 @@ def parse_account_set(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "id": str(account.get("id") or ""),
                 "name": str(account.get("name") or ""),
                 "institution": institution,
+                "connection_name": connection_name,
+                "connection_id": connection_id,
                 "currency": str(account.get("currency") or ""),
                 "balance": _to_number(account.get("balance")),
                 "balance_date": _epoch_to_date(account.get("balance-date")),
@@ -399,6 +426,7 @@ def _search_blob(txn: Dict[str, Any]) -> str:
         txn.get("id") or "",
         txn.get("account_name") or "",
         txn.get("institution") or "",
+        txn.get("connection_id") or "",
         txn.get("posted") or "",
     ]
     amount = txn.get("amount")

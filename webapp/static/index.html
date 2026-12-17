@@ -190,6 +190,8 @@
                    margin-bottom: .8rem; }
     .sf-warnings:empty { display: none; }
     .sf-warnings .badge { align-self: flex-start; white-space: normal; }
+    .sf-connection { cursor: pointer; }
+    .sf-connection:hover { color: var(--primary); text-decoration: underline; }
     .order-items {
       margin: 0; padding-left: 1rem; max-width: 360px;
     }
@@ -1901,6 +1903,28 @@ function onSimpleFinSearchInput() {
   sfSearchTimer = setTimeout(() => loadSimpleFin(false), 300);
 }
 
+async function copySimpleFinConnectionId(el) {
+  const connId = el.dataset.connId || '';
+  if (!connId) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(connId);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = connId;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast(`Connection ID copied: ${connId}`, 'success');
+  } catch (e) {
+    toast('Could not copy connection ID: ' + e.message, 'error');
+  }
+}
+
 async function loadSimpleFin(refresh) {
   const tbody = document.getElementById('sf-tbody');
   const startDate = document.getElementById('sf-start-date').value;
@@ -2053,9 +2077,14 @@ function renderSimpleFin() {
     const extraHtml = extraEntries.length
       ? `<div style="font-size:.75rem;color:var(--muted);margin-top:.15rem">${esc(extraEntries.map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · '))}</div>`
       : '';
-    const institutionHtml = t.institution
-      ? `<div style="font-size:.75rem;color:var(--muted)">${esc(t.institution)}</div>`
-      : '';
+    const institutionHtml = (() => {
+      const connName = t.connection_name || t.institution;
+      if (!connName) return '';
+      if (t.connection_id) {
+        return `<div class="sf-connection" data-conn-id="${esc(t.connection_id)}" title="SimpleFIN connection ID: ${esc(t.connection_id)} — click to copy" onclick="copySimpleFinConnectionId(this)">${esc(connName)}</div>`;
+      }
+      return `<div class="sf-connection" title="${esc(connName)}">${esc(connName)}</div>`;
+    })();
     return `
       <tr>
         <td>${dateCell}</td>

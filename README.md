@@ -126,7 +126,12 @@ Budget and bank records.
 - Requires a SimpleFIN token (base64 claim URL from https://bridge.simplefin.org)
   in the `SIMPLE_FIN_TOKEN` environment variable (see `.env.example`).
 - Filter by date range (fetched server-side), account, and free text (searches
-  payee/description, transaction id, account, institution, and amounts).
+  payee/description, transaction id, account, institution, connection id, and
+  amounts).
+- Each row shows the SimpleFIN connection name (one connection per bank login,
+  which may cover several accounts). Hover it to see the connection ID — the
+  per-login GUID also used in the SimpleFIN UI (e.g. `MX-MBR-…`) — and click it
+  to copy the ID to the clipboard.
 - SimpleFIN claim tokens appear to be single-use, so the claimed access URL is
   cached in `data/.simplefin-access.json`; the app only re-claims when that
   access URL is rejected.

@@ -5,6 +5,7 @@ from unittest import mock
 
 from app.simplefin import (
     SimpleFINError,
+    _get_accounts,
     build_account_query,
     decode_claim_url,
     fetch_account_set,
@@ -82,6 +83,43 @@ class AccountQueryTests(unittest.TestCase):
         # 2026-02-01T00:00:00Z (day after the inclusive end date)
         self.assertEqual(query["end-date"], "1769904000")
         self.assertEqual(query["pending"], "1")
+        self.assertEqual(query["version"], "2")
+
+
+class GetAccountsFallbackTests(unittest.TestCase):
+    def test_falls_back_to_v1_when_version2_rejected(self):
+        calls = []
+
+        def fake_request(url, method="GET", auth=None):
+            calls.append(url)
+            if "version=2" in url:
+                raise SimpleFINError("unsupported version", status=400)
+            return b'{"accounts": []}'
+
+        with mock.patch("app.simplefin._http_request", side_effect=fake_request):
+            payload = _get_accounts(
+                "https://user:pass@host.example/simplefin",
+                date(2026, 1, 1),
+                date(2026, 1, 31),
+            )
+
+        self.assertEqual(payload, {"accounts": []})
+        self.assertEqual(len(calls), 2)
+        self.assertIn("version=2", calls[0])
+        self.assertNotIn("version=", calls[1])
+
+    def test_does_not_fall_back_on_auth_errors(self):
+        def fake_request(url, method="GET", auth=None):
+            raise SimpleFINError("rejected", status=403)
+
+        with mock.patch("app.simplefin._http_request", side_effect=fake_request):
+            with self.assertRaises(SimpleFINError) as ctx:
+                _get_accounts(
+                    "https://user:pass@host.example/simplefin",
+                    date(2026, 1, 1),
+                    date(2026, 1, 31),
+                )
+        self.assertEqual(ctx.exception.status, 403)
 
 
 class ParseAccountSetTests(unittest.TestCase):
@@ -92,6 +130,7 @@ class ParseAccountSetTests(unittest.TestCase):
                 {
                     "org": {
                         "domain": "mybank.com",
+                        "id": "www.mybank.com",
                         "name": "My Bank",
                         "sfin-url": "https://sfin.mybank.com",
                     },
@@ -128,12 +167,15 @@ class ParseAccountSetTests(unittest.TestCase):
         self.assertEqual(len(parsed["accounts"]), 1)
         account = parsed["accounts"][0]
         self.assertEqual(account["institution"], "My Bank")
+        self.assertEqual(account["connection_name"], "My Bank")
+        self.assertEqual(account["connection_id"], "www.mybank.com")
         self.assertEqual(account["balance"], 100.23)
         self.assertEqual(account["balance_date"], "2026-01-01")
 
         # Pending (undated) transaction sorts first.
         first, second = account["transactions"]
         self.assertEqual(first["id"], "t2")
+        self.assertEqual(first["connection_id"], "www.mybank.com")
         self.assertIsNone(first["posted"])
         self.assertTrue(first["pending"])
         self.assertEqual(first["amount"], 5.0)
@@ -178,6 +220,8 @@ class ParseAccountSetTests(unittest.TestCase):
         self.assertEqual(parsed["errors"][0]["code"], "con.auth")
         account = parsed["accounts"][0]
         self.assertEqual(account["institution"], "My Bank")
+        self.assertEqual(account["connection_name"], "My Bank - Jeff")
+        self.assertEqual(account["connection_id"], "CON-1")
         self.assertEqual(account["transactions"], [])
 
     def test_unknown_connection_does_not_break_accounts(self):
@@ -195,6 +239,7 @@ class ParseAccountSetTests(unittest.TestCase):
             }
         )
         self.assertEqual(parsed["accounts"][0]["institution"], "")
+        self.assertIsNone(parsed["accounts"][0]["connection_id"])
         self.assertEqual(parsed["accounts"][0]["transactions"], [])
 
 
@@ -206,6 +251,7 @@ class FilterTransactionsTests(unittest.TestCase):
                     {
                         "id": "a1",
                         "name": "Checking",
+                        "org": {"id": "www.mybank.com", "name": "My Bank"},
                         "currency": "USD",
                         "balance": "0",
                         "transactions": [
@@ -263,6 +309,10 @@ class FilterTransactionsTests(unittest.TestCase):
 
     def test_search_no_match_returns_empty(self):
         self.assertEqual(filter_transactions(self.parsed, query="does-not-exist"), [])
+
+    def test_search_matches_connection_id(self):
+        rows = filter_transactions(self.parsed, query="mybank.com")
+        self.assertEqual({r["id"] for r in rows}, {"t1", "t2"})
 
     def test_flattened_rows_are_sorted_newest_first(self):
         rows = filter_transactions(self.parsed)

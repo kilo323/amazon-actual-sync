@@ -581,7 +581,19 @@ async def get_simplefin_transactions(
         "fetched_at": fetched_at,
         "errors": parsed["errors"],
         "accounts": [
-            {key: acct[key] for key in ("id", "name", "institution", "currency", "balance", "balance_date")}
+            {
+                key: acct[key]
+                for key in (
+                    "id",
+                    "name",
+                    "institution",
+                    "connection_name",
+                    "connection_id",
+                    "currency",
+                    "balance",
+                    "balance_date",
+                )
+            }
             for acct in parsed["accounts"]
         ],
         "transactions": transactions,
